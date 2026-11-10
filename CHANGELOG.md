@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **Files on drafts**: `messages draft --file <path>` (repeatable) attaches files to an unsent draft. Files upload private and post only when the draft is sent (#507)
+
 ## [0.21.0] - 2026-12-12
 
 ### Added

@@ -829,9 +829,19 @@ export class SlackClient {
     return this.request('files.completeUploadExternal', params);
   }
 
+  // Upload files WITHOUT sharing them anywhere, for a draft to reference.
+  // completeUploadExternal with no channel_id leaves each file private to the
+  // uploader; drafts.create then lists the ids in file_ids, the way the Slack
+  // composer attaches a file to an unsent draft. Nothing is posted.
+  async uploadFilesPrivate(filePaths: string[]): Promise<string[]> {
+    const response = await this.uploadFilesExternal(undefined, filePaths);
+    return (response.files ?? []).flatMap((file) => (file.id ? [file.id] : []));
+  }
+
   // Create draft message
   async createDraft(channelId: string, text: string, options: {
     thread_ts?: string;
+    file_ids?: string[];
   } = {}): Promise<any> {
     this.requireBrowserAuth(DRAFT_CREATE_AUTH_MESSAGE);
 
@@ -845,7 +855,7 @@ export class SlackClient {
       client_msg_id: crypto.randomUUID(),
       blocks: JSON.stringify(parseMrkdwn(text)),
       destinations: JSON.stringify(destinations),
-      file_ids: '[]',
+      file_ids: JSON.stringify(options.file_ids ?? []),
       is_from_composer: 'false',
     };
 
