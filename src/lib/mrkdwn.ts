@@ -1,7 +1,7 @@
 // Parse Slack mrkdwn text into rich_text block elements.
 // Supports: *bold*, _italic_, ~strike~, `code`, and combinations, plus the
 // <@U…>, <!subteam^S…>, <#C…>, <!here|channel|everyone> and <url|label> tokens.
-// Runs of two or more backticks (``` fences) stay literal text.
+// A closed ``` fence becomes a code box. Other runs of two or more backticks stay literal text.
 
 interface RichTextStyle {
   bold?: boolean;
@@ -24,9 +24,15 @@ interface RichTextSection {
   elements: RichTextElement[];
 }
 
+interface RichTextPreformatted {
+  type: 'rich_text_preformatted';
+  elements: Array<{ type: 'text'; text: string }>;
+  language?: string;
+}
+
 interface RichTextBlock {
   type: 'rich_text';
-  elements: RichTextSection[];
+  elements: Array<RichTextSection | RichTextPreformatted>;
 }
 
 // Markers and their corresponding style keys
@@ -225,17 +231,34 @@ function parseInline(text: string): RichTextElement[] {
   return stripEmptyStyles(elements);
 }
 
+const FENCE = /(?<!`)```(?!`)([\s\S]*?)(?<!`)```(?!`)/g;
+// Only a known language name is taken off the first line: any other word there is part of the code.
+const FENCE_LANGUAGE = /^(sql|bash|shell|json|yaml|go|java|python|js|javascript|ts|typescript)\r?\n(?=[\s\S]*\S)/;
+
+function section(text: string): RichTextSection {
+  const elements = parseInline(text);
+  return { type: 'rich_text_section', elements: elements.length > 0 ? elements : [{ type: 'text', text: '' }] };
+}
+
 export function parseMrkdwn(text: string): RichTextBlock[] {
   // Keep newlines embedded in text elements rather than splitting into multiple sections.
   // Slack's draft composer renders multiple rich_text_section elements inline (no line breaks),
   // but correctly preserves \n characters within a single text element.
-  const elements = parseInline(text);
-
-  return [{
-    type: 'rich_text',
-    elements: [{
-      type: 'rich_text_section',
-      elements: elements.length > 0 ? elements : [{ type: 'text', text: '' }],
-    }],
-  }];
+  // Only a code box splits the text, because it stands on lines of its own.
+  const parts: RichTextBlock['elements'] = [];
+  let from = 0;
+  const addText = (value: string) => {
+    if (value.trim()) parts.push(section(value));
+  };
+  for (const match of text.matchAll(FENCE)) {
+    const language = FENCE_LANGUAGE.exec(match[1])?.[1];
+    const code = match[1].slice(language ? match[1].indexOf('\n') + 1 : 0).replace(/^(?:[ \t]*\r?\n)+|\s+$/g, '');
+    if (!code) continue;
+    addText(text.slice(from, match.index).replace(/\s+$/, '').replace(from ? /^(?:[ \t]*\r?\n)+/ : /^$/, ''));
+    parts.push({ type: 'rich_text_preformatted', elements: [{ type: 'text', text: code }], ...(language ? { language } : {}) });
+    from = match.index + match[0].length;
+  }
+  if (!from) return [{ type: 'rich_text', elements: [section(text)] }];
+  addText(text.slice(from).replace(/^(?:[ \t]*\r?\n)+/, ''));
+  return [{ type: 'rich_text', elements: parts }];
 }

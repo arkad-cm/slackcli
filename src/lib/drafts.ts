@@ -54,6 +54,7 @@ function richTextValue(value: unknown): string {
   if (leaf !== undefined) return leaf;
 
   const children = Array.isArray(element.elements) ? element.elements : [];
+  if (type === 'rich_text_preformatted') return `\n\`\`\`\n${children.map(richTextValue).join('')}\n\`\`\`\n`;
   const separator = type === 'rich_text_list' ? '\n' : '';
   if (children.length > 0) return children.map(richTextValue).join(separator);
 

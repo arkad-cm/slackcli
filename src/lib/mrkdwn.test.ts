@@ -345,8 +345,28 @@ describe('parseMrkdwn', () => {
   describe('backtick runs and fenced code (#583)', () => {
     const fenced = 'Before the block\n```\necho one\necho two\n```\nAfter the block';
 
-    it('keeps a fenced block literal', () => {
-      expect(elements(fenced)).toEqual([{ type: 'text', text: fenced }]);
+    const parts = (input: string) => parseMrkdwn(input)[0].elements;
+    const box = (text: string, language?: string) => ({
+      type: 'rich_text_preformatted' as const, elements: [{ type: 'text' as const, text }], ...(language ? { language } : {}),
+    });
+    const plain = (text: string) => ({ type: 'rich_text_section' as const, elements: [{ type: 'text' as const, text }] });
+
+    it('turns a fenced block into a code box between the text', () => {
+      expect(parts(fenced)).toEqual([plain('Before the block'), box('echo one\necho two'), plain('After the block')]);
+    });
+
+    it('takes a known language name off the first line, and no other word', () => {
+      expect(parts('```js\nconst x = 1;\n```')).toEqual([box('const x = 1;', 'js')]);
+      expect(parts('```ls\npwd```')).toEqual([box('ls\npwd')]);
+      expect(parts('```sql\n```')).toEqual([box('sql')]);
+    });
+
+    it('keeps the indent of the first code line, and markers inside a box literal', () => {
+      expect(parts('```\n  run `make` *now*\n```')).toEqual([box('  run `make` *now*')]);
+    });
+
+    it('handles two boxes, and a fence that is not closed', () => {
+      expect(parts('a\n```b```\n\n```c```\nd ``` e')).toEqual([plain('a'), box('b'), box('c'), plain('d ``` e')]);
     });
 
     it('round-trips a fenced block through the draft text', () => {
@@ -355,26 +375,17 @@ describe('parseMrkdwn', () => {
       expect(extractDraftText(blocks)).toBe(fenced);
     });
 
-    it.each(['``', '```', '````', 'a ``` b', '```a` b', '```js\nconst x = 1;\n```'])(
+    it.each(['``', '```', '````', 'a ``` b', '```a` b'])(
       'leaves %j as literal text',
       input => {
         expect(elements(input)).toEqual([{ type: 'text', text: input }]);
       },
     );
 
-    it('still parses a one-line `code` span inside a fenced block', () => {
-      const text = '```\nrun `make` now\n```';
-      expect(elements(text)).toEqual([
-        { type: 'text', text: '```\nrun ' },
-        { type: 'text', text: 'make', style: { code: true } },
-        { type: 'text', text: ' now\n```' },
-      ]);
-    });
-
     it('still parses a `code` span next to a fence on the same line', () => {
-      expect(elements('```x``` and `y`')).toEqual([
-        { type: 'text', text: '```x``` and ' },
-        { type: 'text', text: 'y', style: { code: true } },
+      expect(parts('```x``` and `y`')).toEqual([
+        box('x'),
+        { type: 'rich_text_section', elements: [{ type: 'text', text: ' and ' }, { type: 'text', text: 'y', style: { code: true } }] },
       ]);
     });
 
